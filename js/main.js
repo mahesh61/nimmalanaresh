@@ -128,7 +128,7 @@ $$(".reveal").forEach(el => io.observe(el));
 /* ---------- 6. Rotating role text (typewriter) ---------- */
 (function typewriter() {
   const el = $("#typed");
-  const roles = ["Video Editor", "Motion Designer", "Thumbnail Designer", "YouTube SEO Specialist"];
+  const roles = ["Video Editor", "Motion Designer", "Thumbnail Designer"];
   if (reduceMotion) { el.textContent = roles[0]; return; }
   let r = 0, i = 0, del = false;
   (function step() {
