@@ -9,10 +9,10 @@
    --------------------------------------------------------- */
 const PROFILE = {
   name:      "NIMMALA NARESH",
-  phone:     "+91 00000 00000",          // shown on the page
-  phoneLink: "+910000000000",            // digits only, with country code (for tap-to-call)
-  email:     "hello@yourname.com",
-  instagram: "yourhandle"                // without the @
+  phone:     "+91 95021 24153",          // shown on the page
+  phoneLink: "+919502124153",            // digits only, with country code (for tap-to-call)
+  email:     "nimmalanaresh035@gmail.com",
+  instagram: "frameflow_45"              // without the @
 };
 
 document.documentElement.classList.add("js");
@@ -38,6 +38,30 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   $$("[data-p-href]").forEach(el => (el.href = href[el.dataset.pHref]));
   document.title = `${PROFILE.name} | Video Editor & Motion Designer`;
   const y = $("#year"); if (y) y.textContent = new Date().getFullYear();
+})();
+
+/* ---------- 2b. Build the video cards from js/videos.js ---------- */
+(function renderWork() {
+  const LABEL = { edit: "Movie edit", podcast: "Podcast reel", motion: "Motion graphics" };
+  const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  VIDEOS.forEach(v => {
+    const short = v.type === "short";
+    const card = document.createElement("article");
+    card.className = "work-card" + (short ? " short" : "");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", "Play: " + v.title);
+    card.dataset.cat = v.cat;
+    card.dataset.id = v.id;
+    card.dataset.title = v.title;
+    card.innerHTML =
+      `<div class="thumb"><img loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/${v.id}/hqdefault.jpg">` +
+      `<span class="play"></span><em class="dur">${short ? "Short" : v.dur}</em></div>` +
+      `<div class="info"><span class="tag">${LABEL[v.cat]}</span><h3>${esc(v.title)}</h3></div>`;
+    // if the thumbnail can't load (offline), the gradient background shows instead
+    $("img", card).addEventListener("error", e => e.target.remove());
+    $(short ? "#gridShorts" : "#gridVideos").appendChild(card);
+  });
 })();
 
 /* ---------- 3. Nav: scrolled state, mobile menu, active link ---------- */
@@ -166,24 +190,80 @@ if (matchMedia("(pointer: fine)").matches && !reduceMotion) {
       c.classList.toggle("hide", !show);
       if (show) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
     });
+    // hide a group's heading when none of its videos match
+    $$(".work-group").forEach(g => { g.hidden = !$(".work-card:not(.hide)", g); });
   }));
 })();
 
-/* ---------- 10. Project modal ---------- */
+/* ---------- 10. Video modal (YouTube player) ---------- */
 (function modal() {
-  const m = $("#modal");
-  let lastFocus = null;
+  const m = $("#modal"), box = $("#mBox"), player = $("#mPlayer");
+  const onFile = location.protocol === "file:";
+  const YT_ORIGIN = "https://www.youtube-nocookie.com";
+  let lastFocus = null, current = null, frameEl = null;
+  const watchUrl = (id, short) => short ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`;
+
+  // Videos that YouTube refused to play inside the page (owner / copyright / region
+  // restrictions). They are remembered in this browser and open on YouTube instead.
+  let blocked = new Set();
+  try { blocked = new Set(JSON.parse(localStorage.getItem("ytBlocked") || "[]")); } catch (e) {}
+  const saveBlocked = () => { try { localStorage.setItem("ytBlocked", JSON.stringify([...blocked])); } catch (e) {} };
+  function markOnYouTube(card) {
+    card.classList.add("yt-only");
+    const d = $(".dur", card); if (d) d.textContent = "Opens on YouTube ↗";
+  }
+  $$(".work-card").forEach(c => { if (blocked.has(c.dataset.id)) markOnYouTube(c); });
+
+  function showFallback(card, short) {
+    const box2 = document.createElement("div");
+    box2.className = "player-fallback";
+    box2.innerHTML = "<b>This video can't play on this page</b>" +
+      "<p>YouTube doesn't allow it to be embedded here. You can still watch it on YouTube.</p>";
+    const a = document.createElement("a");
+    a.className = "btn btn-grad btn-sm"; a.target = "_blank"; a.rel = "noopener";
+    a.href = watchUrl(card.dataset.id, short); a.textContent = "Watch on YouTube";
+    box2.appendChild(a);
+    player.replaceChildren(box2);
+    frameEl = null;
+  }
+
+  // The YouTube player reports playback errors to the page (no library needed):
+  // 100 = removed/private, 101 & 150 = embedding not allowed / restricted, 153 = page not allowed
+  addEventListener("message", e => {
+    if (!frameEl || !current || e.source !== frameEl.contentWindow) return;
+    let d = e.data;
+    try { if (typeof d === "string") d = JSON.parse(d); } catch (err) { return; }
+    if (!d || d.event !== "onError") return;
+    const card = current.card;
+    if ([100, 101, 150].includes(Number(d.info))) { blocked.add(card.dataset.id); saveBlocked(); markOnYouTube(card); }
+    showFallback(card, current.short);
+  });
 
   function open(card) {
+    const id = card.dataset.id, short = card.classList.contains("short");
+    // YouTube refuses to play embedded videos on pages opened as local files,
+    // so in that case open the video on YouTube instead. Online it plays right here.
+    if (onFile || blocked.has(id)) { window.open(watchUrl(id, short), "_blank", "noopener"); return; }
+
     lastFocus = document.activeElement;
-    $("#mTitle").innerHTML = card.dataset.title;
-    $("#mDesc").textContent = card.dataset.desc;
-    $("#mTools").textContent = card.dataset.tools;
+    current = { card, short };
+    box.classList.toggle("is-short", short);
+    $("#mTitle").textContent = card.dataset.title;
     $("#mCat").textContent = $(".tag", card).textContent;
-    const link = $("#mLink"); link.href = card.dataset.link || "#";
-    // reuse the card's gradient for the modal banner
-    const bg = getComputedStyle($(".thumb", card), "::before").backgroundImage;
-    $("#mThumb").style.background = bg;
+    $("#mLink").href = watchUrl(id, short);
+
+    const frame = document.createElement("iframe");
+    frame.src = `${YT_ORIGIN}/embed/${id}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+    frame.title = card.dataset.title;
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frameEl = frame;
+    // ask the player to send us its events (errors); repeat a few times while it starts up
+    const listen = () => { if (frameEl === frame) frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), YT_ORIGIN); };
+    frame.addEventListener("load", () => { listen(); [400, 1200, 2500, 5000].forEach(t => setTimeout(listen, t)); });
+    player.replaceChildren(frame);
+
     m.classList.add("open");
     m.setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
@@ -192,6 +272,8 @@ if (matchMedia("(pointer: fine)").matches && !reduceMotion) {
   function close() {
     m.classList.remove("open");
     m.setAttribute("aria-hidden", "true");
+    player.replaceChildren();            // removing the iframe stops playback
+    frameEl = null; current = null;
     document.body.style.overflow = "";
     if (lastFocus) lastFocus.focus();
   }
